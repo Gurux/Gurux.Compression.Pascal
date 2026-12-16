@@ -1,0 +1,7 @@
+{
+  "name": "Gurux.Compression.Pascal",
+  "version": "0.0.0",
+  "description": "V.44 binary compression and decompression for Delphi and Free Pascal.",
+  "dependencies": {},
+  "sources": "Source"
+}
