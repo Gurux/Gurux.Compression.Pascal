@@ -11,3 +11,4 @@ Tests/DotNetReference/bin/
 Tests/DotNetReference/obj/
 /.svn
 /Tests
+Test.ps1

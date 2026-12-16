@@ -42,6 +42,7 @@ type
     FMaxCodewords: Word;
     FMaximumStringLength: Integer;
     FHistoryLimit: Integer;
+    FMode: TGXV44CompressionMode;
     FMaxDictionarySize: Cardinal;
     FEmitReinitControl: Boolean;
     FHex: Boolean;
@@ -50,11 +51,13 @@ type
   public
     /// Creates defaults: 6/7-bit widths, 1024 codewords, 255-byte strings, 3072-byte history.
     constructor Create;
-    /// Checks widths, codewords >= 256, history >= 512 and string limits 46/78/142/255.
+    /// Checks mode, widths, codewords >= 256, Stream history >= 512 and string limits.
     /// Raises EArgumentException on invalid settings; performs no allocation.
     procedure Validate;
     /// Returns a validated independent copy. Caller must Free the result.
     function Clone: TGXV44Options;
+    /// Packet by default. Each call processes one complete independent packet.
+    property Mode: TGXV44CompressionMode read FMode write FMode;
     /// Initial codeword width, 6..16. Setter rejects out-of-range values.
     property DefaultCodewordSize: Integer read FDefaultCodewordSize write SetDefaultCodewordSize;
     /// Initial ordinal width, 7..8. Setter rejects out-of-range values.
@@ -63,11 +66,11 @@ type
     property MaxCodewords: Word read FMaxCodewords write FMaxCodewords;
     /// Maximum complete dictionary string length: 46, 78, 142 or 255 bytes.
     property MaximumStringLength: Integer read FMaximumStringLength write FMaximumStringLength;
-    /// Maximum decoded history between REINITs; at least 512 bytes.
+    /// Stream history between REINITs, at least 512 bytes; ignored for Packet.
     property HistoryLimit: Integer read FHistoryLimit write FHistoryLimit;
     /// Legacy .NET compatibility setting; unused. Use MaxCodewords.
     property MaxDictionarySize: Cardinal read FMaxDictionarySize write FMaxDictionarySize;
-    /// Legacy .NET compatibility setting; unused. Required REINITs are always emitted.
+    /// Legacy compatibility setting; unused. Stream emits required REINIT controls.
     property EmitReinitControl: Boolean read FEmitReinitControl write FEmitReinitControl;
     /// Use hex diagnostic values even for printable bytes; does not affect the wire.
     property Hex: Boolean read FHex write FHex;
@@ -83,6 +86,7 @@ begin
   FMaxCodewords := 1024;
   FMaximumStringLength := 255;
   FHistoryLimit := 3072;
+  FMode := cmPacket;
   FMaxDictionarySize := 3072;
 end;
 
@@ -108,7 +112,9 @@ procedure TGXV44Options.Validate;
 begin
   if (FDefaultCodewordSize < 6) or (FDefaultCodewordSize > 16) or
     (FDefaultOrdinalSize < 7) or (FDefaultOrdinalSize > 8) or
-    (FMaxCodewords < 256) or (FHistoryLimit < 512) or
+    (FMaxCodewords < 256) or
+    ((FMode <> cmStream) and (FMode <> cmPacket)) or
+    ((FMode = cmStream) and (FHistoryLimit < 512)) or
     not ((FMaximumStringLength = 46) or (FMaximumStringLength = 78) or
     (FMaximumStringLength = 142) or (FMaximumStringLength = 255)) then
   begin
@@ -125,6 +131,7 @@ begin
   Result.FMaxCodewords := FMaxCodewords;
   Result.FMaximumStringLength := FMaximumStringLength;
   Result.FHistoryLimit := FHistoryLimit;
+  Result.FMode := FMode;
   Result.FMaxDictionarySize := FMaxDictionarySize;
   Result.FEmitReinitControl := FEmitReinitControl;
   Result.FHex := FHex;

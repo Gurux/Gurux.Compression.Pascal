@@ -34,6 +34,8 @@ interface
 uses SysUtils;
 
 type
+  /// Stream uses bounded history; Packet handles one independent packet per call.
+  TGXV44CompressionMode = (cmStream = 0, cmPacket = 1);
   /// Raised when compressed input is malformed, truncated or exceeds negotiated limits.
   EGXV44InvalidData = class(Exception);
   /// Raised when a trace handler sets Stop. The codec may be reused afterwards.

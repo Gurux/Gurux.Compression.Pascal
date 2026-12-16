@@ -83,7 +83,7 @@ type
     /// with '?', matching .NET. UnicodeString avoids FPC native code-page differences.
     /// For UTF-8 or other encodings, pass explicitly encoded bytes instead.
     function Compress(const Input: UnicodeString): TBytes; overload;
-    /// Processes nonseekable/partial-read input in blocks <= min(HistoryLimit, 65536).
+    /// Buffers one complete Packet, or processes Stream in blocks <= min(HistoryLimit, 65536).
     /// Leaves both streams open. Nil/identical streams raise EArgumentException.
     /// I/O exceptions propagate; partial output may remain. Blocks in stream I/O.
     procedure Compress(Input, Output: TStream); overload;
@@ -377,6 +377,7 @@ var
   RootChild, NewCodeword, MatchedCodeword: Word;
   Ch: Byte;
   Previous: TGXV44Operation;
+  CanAdd: Boolean;
 begin
   FData := Copy(Input, 0, Count);
   FDataLength := Count;
@@ -385,7 +386,7 @@ begin
   ResetDictionaries;
   FHistory := 0;
   FInputEnd := Count;
-  if FInputEnd > FOptions.HistoryLimit then
+  if (FOptions.Mode = cmStream) and (FInputEnd > FOptions.HistoryLimit) then
   begin
     FInputEnd := FOptions.HistoryLimit;
   end;
@@ -394,14 +395,15 @@ begin
   I := 0;
   while I < Count do
   begin
-    if (I = FInputEnd) or (FCount + 4 >= FOptions.MaxCodewords) then
+    if (FOptions.Mode = cmStream) and
+      ((I = FInputEnd) or (FCount + 4 >= FOptions.MaxCodewords)) then
     begin
       FWriter.Write(1, 1);
       FWriter.Write(3, FCodewordSize);
       ResetDictionaries;
       FHistory := I;
       FInputEnd := Count - I;
-      if FInputEnd > FOptions.HistoryLimit then
+      if (FOptions.Mode = cmStream) and (FInputEnd > FOptions.HistoryLimit) then
       begin
         FInputEnd := FOptions.HistoryLimit;
       end;
@@ -409,6 +411,7 @@ begin
       Notify(voReInit, '', I);
       Previous := voNone;
     end;
+    CanAdd := FCount + 4 < FOptions.MaxCodewords;
     Ch := FData[I];
     Inc(FHistory);
     RootChild := FRoot[Ch];
@@ -423,8 +426,11 @@ begin
       WriteOrdinal(Ch, Previous);
       Previous := voOrdinal;
       NewCodeword := Word(FCount + 4);
-      AddNode(I + 1, 1, I, 1, voOrdinal);
-      if I + 1 < Count then
+      if CanAdd then
+      begin
+        AddNode(I + 1, 1, I, 1, voOrdinal);
+      end;
+      if CanAdd and (I + 1 < Count) then
       begin
         if RootChild = 0 then
         begin
@@ -458,8 +464,11 @@ begin
     MatchedCodeword := FNodes[Index].Codeword;
     if Extension > 0 then
     begin
-      LinkChild(Index, NewCodeword);
-      AddNode(Start, Extension, I, Consumed + Extension, voStringExtension);
+      if CanAdd then
+      begin
+        LinkChild(Index, NewCodeword);
+        AddNode(Start, Extension, I, Consumed + Extension, voStringExtension);
+      end;
       WriteString(MatchedCodeword, Extension);
       Previous := voStringExtension;
       Inc(Consumed, Extension);
@@ -467,7 +476,7 @@ begin
     else
     begin
       WriteString(MatchedCodeword, 0);
-      if Consumed < FOptions.MaximumStringLength then
+      if CanAdd and (Consumed < FOptions.MaximumStringLength) then
       begin
         LinkChild(Index, NewCodeword);
         AddNode(Start, 1, I, Consumed, voCodeword);
@@ -545,6 +554,7 @@ var
   Count, ReadCount, Capacity: Integer;
   Pending: Byte;
   HasPending: Boolean;
+  Packet: TMemoryStream;
 begin
   if (Input = nil) or (Output = nil) or (Input = Output) then
   begin
@@ -556,6 +566,41 @@ begin
   end;
   FBusy := True;
   try
+    if FOptions.Mode = cmPacket then
+    begin
+      Packet := TMemoryStream.Create;
+      try
+        SetLength(Block, 65536);
+        repeat
+          ReadCount := Input.Read(Block[0], Length(Block));
+          if (ReadCount < 0) or (ReadCount > Length(Block)) or
+            (Packet.Size > MaxInt - ReadCount) then
+          begin
+            raise EStreamError.Create(SGXV44Streams);
+          end;
+          if ReadCount > 0 then
+          begin
+            Packet.WriteBuffer(Block[0], ReadCount);
+          end;
+        until ReadCount = 0;
+        SetLength(Block, Integer(Packet.Size));
+        Packet.Position := 0;
+        if Length(Block) > 0 then
+        begin
+          Packet.ReadBuffer(Block[0], Length(Block));
+        end;
+        FWriter := TGXV44BitWriter.Create(Output, Assigned(FOnTrace));
+        try
+          CompressBlock(Block, Length(Block), True);
+          FWriter.Align;
+        finally
+          FreeAndNil(FWriter);
+        end;
+      finally
+        Packet.Free;
+      end;
+      Exit;
+    end;
     Capacity := FOptions.HistoryLimit;
     if Capacity > 65536 then
     begin

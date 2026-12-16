@@ -200,9 +200,14 @@ end;
 
 procedure TGXV44Decoder.AppendHistory(Value: Byte);
 var
-  Capacity, Growth: Integer;
+  Capacity, Growth, Limit: Integer;
 begin
-  if FHistoryCount >= FOptions.HistoryLimit then
+  Limit := MaxInt;
+  if FOptions.Mode = cmStream then
+  begin
+    Limit := FOptions.HistoryLimit;
+  end;
+  if FHistoryCount >= Limit then
   begin
     raise EGXV44InvalidData.Create(SGXV44InvalidData);
   end;
@@ -214,9 +219,9 @@ begin
     begin
       Growth := 512;
     end;
-    if Growth > FOptions.HistoryLimit - Capacity then
+    if Growth > Limit - Capacity then
     begin
-      Growth := FOptions.HistoryLimit - Capacity;
+      Growth := Limit - Capacity;
     end;
     SetLength(FHistory, Capacity + Growth);
   end;
@@ -272,7 +277,7 @@ procedure TGXV44Decoder.CopyHistory(Start, Count: Integer);
 var
   I: Integer;
 begin
-  if (Start < 0) or (Count < 0) or (Count > FOptions.HistoryLimit - FHistoryCount) then
+  if (Start < 0) or (Count < 0) or ((FOptions.Mode = cmStream) and (Count > FOptions.HistoryLimit - FHistoryCount)) then
   begin
     raise EGXV44InvalidData.Create(SGXV44InvalidData);
   end;
@@ -412,6 +417,10 @@ begin
           1:
             begin
               Reader.Align;
+              if (FOptions.Mode = cmPacket) and Reader.TryPeek(Next) then
+              begin
+                raise EGXV44InvalidData.Create(SGXV44InvalidData);
+              end;
               if FHistoryCount > Written then
               begin
                 Output.WriteBuffer(FHistory[Written], FHistoryCount - Written);
@@ -447,6 +456,10 @@ begin
             end;
           3:
             begin
+              if FOptions.Mode = cmPacket then
+              begin
+                raise EGXV44InvalidData.Create(SGXV44InvalidData);
+              end;
               if FHistoryCount > Written then
               begin
                 Output.WriteBuffer(FHistory[Written], FHistoryCount - Written);

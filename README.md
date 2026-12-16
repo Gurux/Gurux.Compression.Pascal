@@ -9,6 +9,25 @@ and Free Pascal 3.2.2 in Delphi mode. There are no GUI, package-manager or nativ
 codec dependencies. Delphi compilation must still be verified with a licensed
 Delphi installation; see [validation results](docs/validation.md).
 
+
+## Packet and Stream modes
+
+Packet is the default, matching Gurux.Compression.Net. Each compression or
+decompression call processes one complete independent packet; repeated calls
+start with a fresh dictionary. A full dictionary freezes while existing strings
+and extensions remain usable. Packet ignores the Stream history limit, forbids
+REINIT and requires the input to end immediately after zero-padded FLUSH.
+The mode is negotiated out of band and must match at both peers.
+
+Stream preserves the previous bounded-history behavior: history or dictionary
+exhaustion emits REINIT. Select Stream explicitly to decode older Stream data.
+Stream I/O overloads follow the selected mode: Packet compression buffers the
+whole remaining input as one packet; Stream compression uses bounded blocks.
+Packet decoding retains the decoded packet as history, so callers should bound
+packet sizes. Stream decoding retains at most the configured history window.
+
+To select Stream, use `Options.Mode := cmStream;` (`Gurux.Compression.Types`).
+
 ## Use
 
 Add `Source` to the unit search path. Delphi users may also open the runtime
@@ -58,15 +77,16 @@ options. Both peers must use matching negotiated values:
 
 | Property | Default | Supported values |
 | --- | --- | --- |
+| `Mode` | `cmPacket` | `cmStream` or `cmPacket` |
 | `DefaultCodewordSize` | 6 | 6..16 bits |
 | `DefaultOrdinalSize` | 7 | 7..8 bits |
 | `MaxCodewords` | 1024 | 256..65535, including reserved codes 0..3 |
 | `MaximumStringLength` | 255 | 46, 78, 142, 255 bytes |
-| `HistoryLimit` | 3072 | 512..MaxInt bytes |
+| `HistoryLimit` | 3072 | 512..MaxInt bytes; Stream only, ignored for Packet |
 | `Hex` | False | Diagnostic formatting only |
 
 Legacy `MaxDictionarySize` and `EmitReinitControl` are retained as no-effect
-settings, as in .NET. Required REINIT controls are always emitted.
+settings, as in .NET. Required REINIT controls are emitted in Stream mode.
 
 Fields are packed least significant bit first, with reserved controls 0..3,
 adaptive STEPUP widths, string extensions, REINIT and terminal FLUSH. FLUSH
@@ -74,7 +94,7 @@ padding must be zero. Transparent mode is unsupported. Empty input compresses
 to the single byte `$03`; an empty compressed stream is invalid. Malformed or
 truncated data raises `EGXV44InvalidData`.
 
-Stream compression bounds each input block to `min(HistoryLimit, 65536)` and
+In Stream mode compression bounds each input block to `min(HistoryLimit, 65536)` and
 emits REINIT between blocks. Byte-array compression uses history windows within
 the supplied array, matching the corresponding .NET overload. These overloads
 can produce different valid encodings when stream block boundaries differ.
